@@ -1,0 +1,125 @@
+import { generateToken } from "../lib/utils.js";
+import User from "../models/User.js";
+import bcrypt from "bcryptjs";
+import cloudinary from '../lib/cloudnary.js'
+
+export const signup = async (req, res) => {
+  const { fullName, email, password, bio } = req.body;
+
+  try {
+    // Check for missing fields
+    if (!fullName || !email || !password || !bio) {
+      return res.status(400).json({ success: false, message: "Missing details" });
+    }
+
+    // Check if user already exists
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(409).json({ success: false, message: "Account already exists" });
+    }
+
+    // Hash password
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(password, salt);
+
+    // Create new user
+    const newUser = await User.create({
+      fullName,
+      email,
+      password: hashedPassword,
+      bio,
+    });
+
+    // Generate token (JWT)
+    const token = generateToken(newUser._id);
+
+    // Send response
+    res.status(201).json({
+      success: true,
+      userData: {
+        _id: newUser._id,
+        fullName: newUser.fullName,
+        email: newUser.email,
+        bio: newUser.bio,
+      },
+      token,
+      message: "Account created successfully",
+    });
+  } catch (error) {
+    console.error("Signup error:", error.message);
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+
+// Login for user
+
+export const login = async (req,res)=>{
+    try {
+        const {email,password} = req.body;
+        const userData = await User.findOne({email});
+
+        const isPasswordCorrect = await bcrypt.compare(password,userData.password);
+
+        if(!isPasswordCorrect){
+             return res.json({success:false , message:"Invalid Credentials"});
+
+        }
+        const token = generateToken(userData._id);
+        res.json({success: true,userData,token,message: "Login successfully",});
+    } catch (error) {
+        console.log(error.message);
+        res.json({success:false,message:error.message})
+    }
+}
+
+// controllers to check if user is authenticated
+
+export const checkAuth = (req,res)=>{
+    res.json({success:true,user:req.user})
+}
+
+// Controller to update user profile details
+export const updateProfile = async (req, res) => {
+  try {
+    const { profilePic, bio, fullName } = req.body;
+    const userId = req.user._id;
+    let updatedUser;
+
+    if (!profilePic) {
+      updatedUser = await User.findByIdAndUpdate(
+        userId,
+        { bio, fullName },
+        { new: true }
+      );
+    } else {
+      const upload = await cloudinary.uploader.upload(profilePic);
+
+      updatedUser = await User.findByIdAndUpdate(
+        userId,
+        {
+          profilePic: upload.secure_url,
+          bio,
+          fullName
+        },
+        { new: true }
+      );
+    }
+
+    res.json({
+      success: true,
+      userData: updatedUser,
+      message: "Profile updated successfully"
+    });
+
+  } catch (error) {
+    console.log(error.message);
+    res.json({
+      success: false,
+      message: error.message
+    });
+  }
+};
